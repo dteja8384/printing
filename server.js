@@ -5,7 +5,8 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
+const DEFAULT_ADMIN_PIN = process.env.ADMIN_PIN || '8384';
+const RECOVERY_PHONE = process.env.RECOVERY_PHONE || '6304590801';
 
 const DATA_DIR = path.join(__dirname, 'data');
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
@@ -15,6 +16,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const defaultDB = {
+  adminPin: DEFAULT_ADMIN_PIN,
   pricing: {
     bwSingle: 2,
     bwDouble: 3,
@@ -118,6 +120,10 @@ function readDB() {
   return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
 }
 
+function getAdminPin(db) {
+  return db.adminPin || DEFAULT_ADMIN_PIN;
+}
+
 function writeDB(db) {
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
 }
@@ -165,13 +171,38 @@ app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+
+app.post('/api/admin/verify-pin', (req, res) => {
+  const db = readDB();
+  const pin = String((req.body && req.body.pin) || '').trim();
+  if (pin === getAdminPin(db)) {
+    return res.json({ ok: true });
+  }
+  return res.status(401).json({ error: 'Incorrect Admin PIN.' });
+});
+
+app.post('/api/admin/reset-pin', (req, res) => {
+  const phone = String((req.body && req.body.phone) || '').trim();
+  const newPin = String((req.body && req.body.newPin) || '').trim();
+  if (phone !== RECOVERY_PHONE) {
+    return res.status(403).json({ error: 'Registered mobile number does not match.' });
+  }
+  if (newPin.length < 3) {
+    return res.status(400).json({ error: 'New PIN must be at least 3 characters.' });
+  }
+  const db = readDB();
+  db.adminPin = newPin;
+  writeDB(db);
+  return res.json({ ok: true });
+});
+
 app.get('/api/pricing', (req, res) => {
   const db = readDB();
   res.json(db.pricing);
 });
 
 app.put('/api/pricing', (req, res) => {
-  if (req.headers['x-admin-pin'] !== ADMIN_PIN) {
+  if (req.headers['x-admin-pin'] !== getAdminPin(readDB())) {
     return res.status(401).json({ error: 'Invalid Admin PIN' });
   }
   const db = readDB();
@@ -317,7 +348,7 @@ app.get('/api/orders/:id/proof', (req, res) => {
 });
 
 app.patch('/api/orders/:id/status', (req, res) => {
-  if (req.headers['x-admin-pin'] !== ADMIN_PIN) {
+  if (req.headers['x-admin-pin'] !== getAdminPin(readDB())) {
     return res.status(401).json({ error: 'Invalid Admin PIN' });
   }
   const db = readDB();
@@ -341,5 +372,5 @@ app.patch('/api/orders/:id/status', (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Teja Printing Service server running at http://localhost:${PORT}`);
-  console.log(`Admin Panel: http://localhost:${PORT}/admin (PIN: ${ADMIN_PIN})`);
+  console.log(`Admin Panel: http://localhost:${PORT}/admin`);
 });
